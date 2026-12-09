@@ -18,7 +18,7 @@
 - [x] TMDB metadata for movies, shows, seasons, episodes; lazy image cache
 - [x] Home, library grid, detail pages, search, light/dark theme (Domus-style kit, Ember palette)
 - [x] Player: direct play / remux / transcode, exact seek offset, audio switch, WebVTT subtitles, resume, next episode
-- [ ] Safari playback of remuxed streams (needs HLS, M4)
+- [x] Safari playback of remuxed streams: browsers without Media Source (older iOS Safari) play the HLS playlist on the `<video>` element; iOS 17.1+ gets hls.js over ManagedMediaSource. Native path checked in Chrome with Media Source removed; not run on a real Safari or iPhone
 - [x] Family profiles: picker, PIN, lockout, per-profile library access
 - [x] Per-profile language preferences; LAN-only unlocked profiles (2026-10-22, see below)
 - [x] Fix-match UI for wrong TMDB matches
@@ -50,7 +50,7 @@
 
 ## Playback speed (Plex pain points)
 - [x] Store keyframe/Cues index at probe time (M1): Matroska Cues, MP4 stss, bounded ffprobe packet scan; remux plan start from it
-- [ ] Direct play: ranged `sendfile`, no session (M1)
+- [x] Direct play: ranged reads, no session (M1). `ServeFile` (tokio reads, not the `sendfile` syscall): `Range` on a 3 GB file answers 206 with the exact bytes, server RSS 77 MB
 - [x] Scan-time subtitle extraction to cached WebVTT (M4)
 - [x] Client-side subtitle track switch, no player reload (M4)
 - [x] Optional OCR of PGS/VobSub to WebVTT (M4)

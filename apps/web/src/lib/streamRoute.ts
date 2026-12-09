@@ -12,3 +12,12 @@ export function usesHls(mode: 'direct' | 'remux' | 'transcode', videoCodec: stri
 export function firstSegment(playlist: string): string | null {
   return playlist.split('\n').map((l) => l.trim()).find((l) => l !== '' && !l.startsWith('#')) ?? null
 }
+
+/**
+ * How this browser plays HLS: hls.js over Media Source ('mse'; iOS 17.1+ has only ManagedMediaSource, which hls.js
+ * uses too), the `<video>` element itself ('native': older iOS Safari, no Media Source at all), or not at all.
+ */
+export function hlsSupport(hasMediaSource: boolean, canPlayNativeHls: boolean): 'mse' | 'native' | null {
+  if (hasMediaSource) return 'mse'
+  return canPlayNativeHls ? 'native' : null
+}

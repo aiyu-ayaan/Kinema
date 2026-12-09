@@ -32,7 +32,7 @@ import { t } from '@/lib/i18n'
 import { useIsAdmin } from '@/lib/auth'
 import { mpvBridge, useMpv } from '@/lib/mpv'
 import type { ItemDetail, PlaybackPlan, Stream } from '@/lib/types'
-import { firstSegment, usesHls } from '@/lib/streamRoute'
+import { firstSegment, hlsSupport, usesHls } from '@/lib/streamRoute'
 import { parseVtt, type Cue } from '@/lib/vtt'
 import { MarkerEditor } from './MarkerEditor'
 import { MpvPlayer } from './MpvPlayer'
@@ -222,7 +222,13 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
   const whole = useRef(true)
   // Remux and re-encode play from HLS segments: a dropped request retries one segment, where the pipe had to
   // start over. A failed HLS start falls back to the pipe.
-  const hlsOk = useRef(typeof MediaSource !== 'undefined')
+  const hlsWay = useRef(
+    hlsSupport(
+      typeof MediaSource !== 'undefined' || 'ManagedMediaSource' in window,
+      document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== '',
+    ),
+  )
+  const hlsOk = useRef(hlsWay.current != null)
   const videoCodec = useRef(file.streams.find((s) => s.type === 'video')?.codec)
   const watchedSent = useRef(false)
   const planned = useRef(false)
@@ -287,8 +293,15 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
           whole.current = true
           offset.current = 0
           pendingSeek.current = at
-          setSrc(null)
-          setHls({ url: api.hlsUrl(file.id, audioIdx, caps.current), at, audio: audioIdx, reencode: p.mode === 'transcode' })
+          const url = api.hlsUrl(file.id, audioIdx, caps.current)
+          if (hlsWay.current === 'native') {
+            // Older iOS Safari: the element plays the playlist itself; onLoadedMetadata seeks to `at`.
+            setHls(null)
+            setSrc(url)
+          } else {
+            setSrc(null)
+            setHls({ url, at, audio: audioIdx, reencode: p.mode === 'transcode' })
+          }
         } else {
           whole.current = false
           setHls(null)
