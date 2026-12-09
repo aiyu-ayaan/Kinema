@@ -17,14 +17,17 @@ import { ContentRatingButton } from './ContentRating'
 import { ShareButton } from '@/features/shares/ShareButton'
 import { clock, fileSize, progressOf, runtime, subtitleOf, trackLabel } from '@/lib/format'
 import { t } from '@/lib/i18n'
+import { mediaFailed, useMediaRoute } from '@/lib/mediaRoute'
 import { useMpv } from '@/lib/mpv'
 import type { CastMember, ItemCard, ItemDetail } from '@/lib/types'
 
 function Hero({ detail, children }: { detail: ItemDetail; children?: ReactNode }) {
   const { item, genres, files } = detail
   // No TMDB backdrop: a blurred video frame still gives the page its colour.
+  const route = useMediaRoute()
   const sources = [sharperImageUrl(item.backdrop, 1280), imageUrl(item.backdrop), frameUrl(item.id)].filter((s): s is string => !!s)
-  const [failed, setFailed] = useState(0)
+  const [miss, setMiss] = useState({ route, n: 0 })
+  const failed = miss.route === route ? miss.n : 0
   const backdrop = sources[failed] ?? null
   const blurred = backdrop === frameUrl(item.id)
   const duration = files[0]?.duration_s ?? item.duration_s
@@ -37,7 +40,10 @@ function Hero({ detail, children }: { detail: ItemDetail; children?: ReactNode }
     <section className="relative -mx-4 -mt-6 mb-8 overflow-hidden md:-mx-8 md:-mt-8">
       {backdrop && (
         <div aria-hidden className="absolute inset-0">
-          <img key={backdrop} src={backdrop} alt="" onError={() => setFailed((f) => f + 1)} className={blurred ? 'h-full w-full scale-110 object-cover opacity-40 blur-2xl' : 'h-full w-full object-cover opacity-40'} />
+          <img key={backdrop} src={backdrop} alt="" onError={(e) => {
+            setMiss({ route, n: failed + 1 })
+            void mediaFailed(e.currentTarget.currentSrc)
+          }} className={blurred ? 'h-full w-full scale-110 object-cover opacity-40 blur-2xl' : 'h-full w-full object-cover opacity-40'} />
           <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/80 to-bg/30" />
           <div className="absolute inset-0 bg-gradient-to-r from-bg/90 to-transparent" />
         </div>

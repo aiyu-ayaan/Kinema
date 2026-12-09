@@ -1,4 +1,5 @@
 import { storageKeys } from './flavor'
+import { mediaFailed, mediaUrl } from './mediaRoute'
 import { getLanguage } from './i18n'
 import type {
   ApprovalRequired,
@@ -155,6 +156,8 @@ export const api = {
   deleteUser: (id: number) => request<void>('DELETE', `/users/${id}`),
   logout: () => request<void>('POST', '/auth/logout'),
   me: () => request<User>('GET', '/auth/me'),
+  /** The server's trusted LAN name when this browser reached it through the public URL from the same network. */
+  localAddress: () => request<{ lan_url: string | null }>('GET', '/net/local'),
 
   libraries: () => request<Library[]>('GET', '/libraries'),
   createLibrary: (body: { name: string; kind: LibraryKind; paths: string[] }) => request<Library>('POST', '/libraries', body),
@@ -190,11 +193,15 @@ export const api = {
   /** What the server picks (audio, subtitle) for a player that takes the file as it is. */
   rawPlan: (fileId: number) => request<PlaybackPlan>('GET', `/files/${fileId}/plan?raw=true`),
   streamUrl: (fileId: number, audio: number | null, caps: PlayCaps, start: number) =>
-    `/api/stream/${fileId}?${playQuery(audio, caps, start)}`,
+    mediaUrl(`/api/stream/${fileId}?${playQuery(audio, caps, start)}`),
   /** VOD playlist of copied segments: a seek reuses what is already cut and a dropped request retries one segment. */
-  hlsUrl: (fileId: number, audio: number | null, caps: PlayCaps) => `/api/hls/${fileId}/index.m3u8?${playQuery(audio, caps)}`,
-  subtitleText: async (streamId: number) => {
-    const res = await fetch(`/api/subtitles/${streamId}`)
+  hlsUrl: (fileId: number, audio: number | null, caps: PlayCaps) => mediaUrl(`/api/hls/${fileId}/index.m3u8?${playQuery(audio, caps)}`),
+  subtitleText: async (streamId: number): Promise<string> => {
+    const url = mediaUrl(`/api/subtitles/${streamId}`)
+    const res = await fetch(url).catch(() => null)
+    // The LAN media route went away mid-fetch: once more through the page's own origin.
+    if (!res && (await mediaFailed(url))) return api.subtitleText(streamId)
+    if (!res) throw new ApiError(0, 'subtitle', 'offline')
     if (!res.ok) throw new ApiError(res.status, 'subtitle', res.statusText)
     return res.text()
   },
@@ -312,10 +319,10 @@ export function downloadJson(data: unknown, filename: string) {
 }
 
 /** Server-made video frame for an item without artwork (a show uses its first episode). */
-export const frameUrl = (itemId: number) => `/api/items/${itemId}/thumb`
+export const frameUrl = (itemId: number) => mediaUrl(`/api/items/${itemId}/thumb`)
 
 /** `/api/images/w500/abc.jpg` for an image key, or null. */
-export const imageUrl = (key: string | null | undefined) => (key ? `/api/images/${key}` : null)
+export const imageUrl = (key: string | null | undefined) => (key ? mediaUrl(`/api/images/${key}`) : null)
 
 /**
  * The same TMDB art at a larger `width` (780 or 1280) for art shown bigger than its stored size, e.g. a 300 px
@@ -323,5 +330,5 @@ export const imageUrl = (key: string | null | undefined) => (key ? `/api/images/
  */
 export function sharperImageUrl(key: string | null | undefined, width: number) {
   const m = key?.match(/^w(\d+)\/([^/]+)$/)
-  return m && Number(m[1]) < width ? `/api/images/w${width}/${m[2]}` : null
+  return m && Number(m[1]) < width ? mediaUrl(`/api/images/w${width}/${m[2]}`) : null
 }

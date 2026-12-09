@@ -9,6 +9,7 @@ export const storageKeys = {
   volume: isDev ? 'kinema.dev.volume' : 'kinema.volume',
   playlist: isDev ? 'kinema.dev.playlist' : 'kinema.playlist',
   playlistQueue: isDev ? 'kinema.dev.playlistQueue' : 'kinema.playlistQueue',
+  mediaRoute: isDev ? 'kinema.dev.mediaRoute' : 'kinema.mediaRoute',
 }
 
 export function initializeFlavor(): void {

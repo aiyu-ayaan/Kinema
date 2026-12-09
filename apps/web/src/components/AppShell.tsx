@@ -5,6 +5,7 @@ import { ArrowCircleUp, GearSix, HardDrives, House, List, ListBullets, Magnifyin
 import { Avatar } from './ui/Avatar'
 import { usePendingDevices } from '@/features/devices/usePendingDevices'
 import { CountBadge, SettingsNav } from '@/features/settings/SettingsNav'
+import { startMediaRoute } from '@/lib/mediaRoute'
 import { UpdatePrompt } from './UpdatePrompt'
 import { libraryIcon } from './media/libraryIcon'
 import { Button } from './ui/Button'
@@ -202,6 +203,7 @@ function UserMenu() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   useServerInfo()
+  useEffect(startMediaRoute, [])
   const [drawer, setDrawer] = useState(false)
   const location = useLocation()
   useEffect(() => setDrawer(false), [location.pathname])

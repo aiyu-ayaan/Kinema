@@ -19,6 +19,7 @@
 - [x] Home, library grid, detail pages, search, light/dark theme (Domus-style kit, Ember palette)
 - [x] Player: direct play / remux / transcode, exact seek offset, audio switch, WebVTT subtitles, resume, next episode
 - [x] Safari playback of remuxed streams: browsers without Media Source (older iOS Safari) play the HLS playlist on the `<video>` element; iOS 17.1+ gets hls.js over ManagedMediaSource. Native path checked in Chrome with Media Source removed; not run on a real Safari or iPhone
+- [x] LAN media route (`[network] lan_url`): a browser at home on the public URL loads posters, frames, subtitles and video from the trusted LAN name while the page stays put; drops back to the public URL when the LAN name stops answering and resumes at the playhead. Checked through two local proxies (public and LAN name); not run with a real tunnel and certificate
 - [x] Family profiles: picker, PIN, lockout, per-profile library access
 - [x] Per-profile language preferences; LAN-only unlocked profiles (2026-10-22, see below)
 - [x] Fix-match UI for wrong TMDB matches

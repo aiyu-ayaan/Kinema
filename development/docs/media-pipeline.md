@@ -227,6 +227,45 @@ flowchart TD
 - Without Media Source (iOS Safari before 17.1) the web player sets the playlist URL on the `<video>` element and the browser plays HLS itself (`hlsSupport` in `lib/streamRoute.ts`); iOS 17.1+ exposes only `ManagedMediaSource`, which hls.js uses, so it keeps the hls.js buffer and retry settings. The progressive pipe has no `Range` support, which Safari needs, so before this Safari could not play a remux or re-encode at all.
 - Shortcuts: share links still use the progressive stream (ExoPlayer skips the bytes itself when a range request gets a 200). Remux of HEVC, VP9 or AV1 stays on the pipe. HEVC copied into TS needs a player that decodes HEVC in MPEG-TS (untested), so for HEVC an HLS client should ask without `hevc=true` and get a re-encode. No fMP4 segments.
 
+## 6b. LAN media route for the web app (done 2026-12-10)
+
+A browser at home that opens the public URL (a tunnel or reverse proxy) would pull every poster and video
+segment out to the internet and back. With `[network] lan_url` set, the page stays on the public URL and only
+media (images, frames, subtitles, the progressive stream and HLS) comes straight from the LAN name.
+
+Setup: a DNS name such as `lan.example.com` that resolves to the server's LAN IP, with a real certificate
+(an `https` page cannot load `http` media). `[network] trusted_proxies` must list the tunnel or proxy, so the
+server sees the real client address.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (page on public URL)
+  participant P as Public URL (tunnel)
+  participant S as Kinema
+  participant L as LAN name
+  S->>P: GET public_url/api/net/ip over v4 and v6 (every 30 min)
+  P->>S: arrives with the home's public address
+  B->>P: GET /api/net/local
+  P->>S: client address = home's public address (or same v6 /64)?
+  S-->>B: { lan_url } or { lan_url: null }
+  B->>L: GET /api/server/info (2 s timeout)
+  L-->>B: same name, version, TLS fingerprint
+  B->>L: images, frames, subtitles, stream, HLS with ?token= (CORS for public_url only)
+  Note over B,L: a load fails: probe L once; if dead, drop to the public URL and resume at the playhead
+```
+
+- Same network is only a hint: the server compares the client with its own public address, which it learns by
+  calling its own public URL (no third party). It never feeds `is_lan` or auth; the LAN name still checks the token.
+- Media URLs carry `?token=` because the page's cookie does not go to another origin. The HLS playlist copies
+  the token into its segment URLs.
+- CORS on `/api` allows only the `public_url` origin, GET and HEAD, and answers Chrome's Private Network Access
+  preflight. With `lan_url` unset nothing changes.
+- Web side (`lib/mediaRoute.ts`): checked at sign-in, on `online`, on a network change, when the tab comes back
+  (at most every 15 s) and every 5 minutes. The last good route is kept per tab (`sessionStorage`). A failed load
+  on the LAN name probes it once: a missing poster (404) leaves the route alone; a dead LAN name moves images back
+  to the public URL and restarts the player at its playhead. The desktop app is not affected: it loads the whole
+  page from the home address.
+
 ## 7. Intro and credits markers (skip intro, up next)
 
 A background job (`backend/src/markers.rs`, detection in `kinema-media/src/markers.rs`) runs after every scan, after thumbnails, and looks at each movie, episode and video once per file version (`files.markers_mtime`). Every ffmpeg run shares the one background media slot (`thumb_slots`) at low priority. Results go to the `markers` table and out with each file in `GET /items/{id}` as `markers: [{kind, start_s, end_s, source}]`.

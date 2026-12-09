@@ -33,6 +33,7 @@ import { useIsAdmin } from '@/lib/auth'
 import { mpvBridge, useMpv } from '@/lib/mpv'
 import type { ItemDetail, PlaybackPlan, Stream } from '@/lib/types'
 import { firstSegment, hlsSupport, usesHls } from '@/lib/streamRoute'
+import { mediaFailed } from '@/lib/mediaRoute'
 import { parseVtt, type Cue } from '@/lib/vtt'
 import { MarkerEditor } from './MarkerEditor'
 import { MpvPlayer } from './MpvPlayer'
@@ -350,7 +351,21 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
         },
       })
       let recovered = false
+      let leaving = false
       player.on(Hls.Events.ERROR, (_e, data) => {
+        // A segment failed on the LAN media route: probe it now instead of waiting out hls.js's retries, and when
+        // it is gone (left home) start again at the playhead from the page's origin.
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !leaving) {
+          leaving = true
+          void mediaFailed(hls.url).then((dropped) => {
+            leaving = false
+            if (!dropped || gone || !player) return
+            const at = seekTarget.current ?? offset.current + v.currentTime
+            player.destroy()
+            player = null
+            load(hls.audio, at)
+          })
+        }
         if (!data.fatal) return
         // A decode hiccup: hls.js rebuilds its media buffers in place, once.
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
@@ -358,9 +373,10 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
           player?.recoverMediaError()
           return
         }
+        // Read the playhead first: destroy() detaches the media and resets currentTime.
+        const at = seekTarget.current ?? offset.current + v.currentTime
         player?.destroy()
         player = null
-        const at = seekTarget.current ?? offset.current + v.currentTime
         // Segments stopped coming (Wi-Fi gone for longer than hls.js retries): start HLS again at the playhead,
         // 1, 2, 3 s apart, rather than leave the rest of the title on the pipe. A seek meanwhile wins.
         const fragment = data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR || data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT
@@ -785,6 +801,8 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
                   load(audio, playhead())
                   return
                 }
+                // Left home while on the LAN media route: the probe drops it, and the retry below loads from the page's origin.
+                void mediaFailed(e.currentTarget.currentSrc)
                 // A dropped connection: pick the stream up again where it was, a few times before giving up.
                 if (code === MediaError.MEDIA_ERR_NETWORK && netRetries.current < 3) {
                   netRetries.current++

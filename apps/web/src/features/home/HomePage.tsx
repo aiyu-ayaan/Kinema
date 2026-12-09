@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { EmptyState, Skeleton } from '@/components/ui/Card'
 import { ListCard, ListRow } from '@/features/playlists/ListCard'
 import { api, frameUrl, imageUrl, sharperImageUrl } from '@/lib/api'
+import { mediaFailed, useMediaRoute } from '@/lib/mediaRoute'
 import { useIsAdmin } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { clock, progressOf, runtime, subtitleOf } from '@/lib/format'
@@ -36,6 +37,7 @@ function pickFeatures(home: Home): Feature[] {
 }
 
 function Hero({ features }: { features: Feature[] }) {
+  useMediaRoute()
   const navigate = useNavigate()
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
@@ -69,6 +71,8 @@ function Hero({ features }: { features: Feature[] }) {
             loading={i === 0 ? 'eager' : 'lazy'}
             onError={(e) => {
               const el = e.currentTarget
+              // Off the LAN name (left home): the route drops and the list re-renders with the page's URLs.
+              void mediaFailed(el.currentSrc)
               const next = Number(el.dataset.source ?? 0) + 1
               el.dataset.source = String(next)
               if (sources[next]) el.src = sources[next]

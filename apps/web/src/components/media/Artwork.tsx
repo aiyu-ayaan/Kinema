@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { FilmSlate } from '@phosphor-icons/react'
 import { imageUrl, sharperImageUrl } from '@/lib/api'
 import { smallerPoster } from '@/lib/imageKeys'
+import { mediaFailed, mediaUrl, useMediaRoute } from '@/lib/mediaRoute'
 import { cn } from '@/lib/cn'
 
 /** Deterministic warm gradient so items without art still look distinct. */
@@ -33,12 +34,16 @@ export function Artwork({
 }) {
   // Wide cards show episode stills, stored at 300 px: ask for a bigger copy first.
   const sources = [aspect === 'wide' ? sharperImageUrl(image, 780) : null, imageUrl(image), frame].filter((s): s is string => !!s)
-  const [failed, setFailed] = useState(0)
+  // A new media route (LAN name or the page's origin) starts the fallbacks over with its URLs.
+  const route = useMediaRoute()
+  const [miss, setMiss] = useState({ route, n: 0 })
+  const failed = miss.route === route ? miss.n : 0
   const src = sources[failed] ?? null
   const isFrame = src != null && src === frame
   // A grid card is ~180 px wide but posters are stored at w500. `sizes="auto"` (lazy images only) lets Chrome pick by
   // the laid-out width, so a grid through a slow tunnel loads ~4x fewer bytes; other browsers fall back to 100vw = w500.
-  const small = !eager && src === imageUrl(image) ? smallerPoster(image) : null
+  const smallPath = !eager && src === imageUrl(image) ? smallerPoster(image) : null
+  const small = smallPath ? mediaUrl(smallPath) : null
   const srcSet = small ? `${small} 185w, ${src} 500w` : undefined
   const hue = placeholderHue(title)
   return (
@@ -49,7 +54,10 @@ export function Artwork({
       {src ? (
         <>
           {/* React sets attributes in this order; `src` before `loading`/`sizes` starts an eager w500 fetch. */}
-          <img key={src} loading={eager ? 'eager' : 'lazy'} sizes={srcSet ? 'auto, 100vw' : undefined} srcSet={srcSet} src={src} alt="" decoding="async" onError={() => setFailed((f) => f + 1)} className="h-full w-full object-cover" />
+          <img key={src} loading={eager ? 'eager' : 'lazy'} sizes={srcSet ? 'auto, 100vw' : undefined} srcSet={srcSet} src={src} alt="" decoding="async" onError={(e) => {
+            setMiss({ route, n: failed + 1 })
+            void mediaFailed(e.currentTarget.currentSrc)
+          }} className="h-full w-full object-cover" />
           {isFrame && aspect === 'poster' && (
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-3 pt-10">
               <span className="text-over-media line-clamp-3 text-label font-semibold text-white">{title}</span>
