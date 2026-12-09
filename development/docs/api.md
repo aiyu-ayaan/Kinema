@@ -63,6 +63,8 @@ This is Kinema's own API. It is not Plex-compatible.
 | POST | `/libraries/{id}/thumbnails` | Admin: delete and regenerate a library's thumbnails |
 | POST | `/libraries/{id}/match` | Admin: look up unmatched titles again |
 | GET | `/server/info` | Public: `{name, version, public_url, tls_fingerprint, capabilities}`; apps read `public_url` to stream away from home and `tls_fingerprint` to recognise the same server on the LAN |
+| GET | `/net/ip` | Public: `{ip}`, the caller's address as the server sees it; the server calls its own public URL with it to learn the home's public address |
+| GET | `/net/local` | `{lan_url}` when `[network] lan_url` is set and the caller shares the home's public address (v4) or /64 (v6), else null. A hint for the web app's media route, not access control |
 | GET | `/locales` | Public: list of all 27 supported locales (`{code, name, rtl}`) |
 | GET | `/locales/{lang}` | Public: translated backend catalog JSON for `{lang}` (falls back to `en`) |
 | GET | `/`, `/index.html`, any client route | The web UI page with `__KINEMA_SERVER_NAME__` replaced by the HTML-escaped server name (`backend/src/web.rs`), so tab titles, bookmarks and link previews show it before scripts run |

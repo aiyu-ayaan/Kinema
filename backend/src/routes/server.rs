@@ -133,15 +133,7 @@ async fn status(State(state): State<AppState>, _: AdminUser) -> ApiResult<Json<S
     .await?;
     let port = state.config.server.port;
     let host = &state.config.server.host;
-    let scheme = if state.config.tls.enabled {
-        "https"
-    } else {
-        "http"
-    };
-    let lan_urls = match (host.as_str(), crate::tls::lan_ip()) {
-        ("127.0.0.1" | "localhost" | "::1", _) | (_, None) => Vec::new(),
-        (_, Some(ip)) => vec![format!("{scheme}://{ip}:{port}")],
-    };
+    let lan_urls = lan_url(&state).into_iter().collect();
     Ok(Json(Status {
         name: state.settings().server_name,
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -158,6 +150,19 @@ async fn status(State(state): State<AppState>, _: AdminUser) -> ApiResult<Json<S
         active_transcodes: state.active_transcodes.load(Ordering::SeqCst),
         caches,
     }))
+}
+
+/// This server's address on the home network; None when it listens on loopback only or has no LAN address.
+pub(crate) fn lan_url(state: &AppState) -> Option<String> {
+    let scheme = if state.config.tls.enabled {
+        "https"
+    } else {
+        "http"
+    };
+    match (state.config.server.host.as_str(), crate::tls::lan_ip()) {
+        ("127.0.0.1" | "localhost" | "::1", _) | (_, None) => None,
+        (_, Some(ip)) => Some(format!("{scheme}://{ip}:{}", state.config.server.port)),
+    }
 }
 
 /// Troubleshooting: drop a cache. Thumbnails are made again in the background.

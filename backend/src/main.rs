@@ -23,6 +23,7 @@ mod hls;
 mod i18n;
 mod jobs;
 mod keyframes;
+mod lan;
 mod markers;
 mod net;
 mod notify;
@@ -115,6 +116,7 @@ async fn main() -> anyhow::Result<()> {
         share_transcodes: Arc::default(),
         now_playing: Arc::default(),
         http: reqwest::Client::new(),
+        lan_hint: Default::default(),
         tls_fingerprint: rustls
             .as_ref()
             .and_then(|(_, fp)| fp.as_deref().map(Arc::from)),
@@ -125,6 +127,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(scan::debounce_changes(state.clone(), changes_rx));
     tokio::spawn(scan::scheduled_rescans(state.clone()));
     tokio::spawn(discovery::run(state.clone()));
+    tokio::spawn(lan::learn(state.clone()));
     // Polled folders: the first snapshot is the baseline, taken as the startup scans below begin.
     tokio::spawn(scan::poll_roots(state.clone()));
     for lib in kinema_db::libraries::list(&state.db).await? {
@@ -136,7 +139,7 @@ async fn main() -> anyhow::Result<()> {
 
     // Build router
     let mut app = Router::new()
-        .nest("/api", routes::api_router())
+        .nest("/api", routes::api_router().layer(lan::cors(state.clone())))
         .with_state(state);
 
     // Serve the web UI; unknown paths get index.html so client routes survive a reload.

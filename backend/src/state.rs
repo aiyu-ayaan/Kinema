@@ -47,6 +47,7 @@ pub struct AppState {
     /// Who is playing what right now, from progress reports; see `routes/activity.rs`.
     pub now_playing: crate::routes::activity::NowPlayingMap,
     pub http: reqwest::Client,
+    pub lan_hint: crate::lan::LanHint,
     /// SHA-256 of the TLS certificate; apps show it so the owner can compare. None without TLS.
     pub tls_fingerprint: Option<Arc<str>>,
 }

@@ -64,6 +64,12 @@ impl Default for TlsConfig {
 pub struct NetworkConfig {
     #[serde(default)]
     pub trusted_proxies: Vec<String>,
+    /// This server's address on the home network under a name with a publicly trusted certificate, e.g.
+    /// `https://lan.example.com:3000` (DNS points the name at the LAN IP; `[tls] cert_path` holds the certificate).
+    /// A browser that opened the public URL from home then loads posters and video from here instead of through
+    /// the tunnel, while the page stays on the public URL (`backend/src/lan.rs`).
+    #[serde(default)]
+    pub lan_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

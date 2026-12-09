@@ -88,6 +88,7 @@ pub(crate) async fn state() -> AppState {
         share_transcodes: Arc::default(),
         now_playing: Arc::default(),
         http: reqwest::Client::new(),
+        lan_hint: Default::default(),
         tls_fingerprint: None,
     }
 }

@@ -24,6 +24,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/server", server::router())
         .nest("/auth", auth::router())
         .merge(crate::i18n::router())
+        .merge(crate::lan::router())
         .merge(libraries::router())
         .merge(items::router())
         .merge(matching::router())

@@ -481,17 +481,25 @@ async fn hls_playlist(
     AuthUser(user): AuthUser,
     Path(id): Path<i64>,
     Query(q): Query<PlayQuery>,
+    uri: axum::http::Uri,
 ) -> ApiResult<Response> {
     access::check_file(&state, &user, id).await?;
     let langs = Langs::for_user(&state, user.id).await?;
     let c = choose(&state, user.id, &langs, id, &q).await?;
     let (copy_video, _) = hls_mode(&c)?;
     let starts = hls_starts(&state, &c, copy_video).await?;
-    let body = kinema_media::hls::playlist(
-        &starts,
-        c.file.duration_s.unwrap_or_default(),
-        &hls_query(&c, &q),
-    );
+    let mut query = hls_query(&c, &q);
+    // A player on another origin (the LAN media route, lan.rs) has no cookie here: a playlist asked for with
+    // `?token=` passes it on to its segments.
+    if let Some(t) = uri.query().and_then(|q| {
+        q.split('&')
+            .find_map(|p| p.strip_prefix("token="))
+            .filter(|t| t.bytes().all(|b| b.is_ascii_hexdigit()))
+    }) {
+        query.push_str("&token=");
+        query.push_str(t);
+    }
+    let body = kinema_media::hls::playlist(&starts, c.file.duration_s.unwrap_or_default(), &query);
     Ok((
         [
             (
