@@ -166,7 +166,8 @@ Buffer ahead, per path (web, 2026-12-09):
  direct    browser's own ranged buffering, no server work
  remux     hls.js 60 s (max 120 s)  + 30 s cut on disk            cheap: disk copy
  transcode hls.js 20 s (max 30 s)   + 30 s encoded on disk        CPU: ~50 s per seek, then real time
- pipe      (Android, share links, HEVC/VP9/AV1 remux) 30 s lead on the wall clock;
+ android   ExoPlayer 30-90 s (remux, direct) or 30 s (re-encode) + the same 30 s on disk
+ pipe      (share links, HEVC/VP9/AV1 remux) 30 s lead on the wall clock;
            a Range reconnect gets its first N bytes unpaced
 ```
 
@@ -221,7 +222,8 @@ flowchart TD
 - Web player (2026-10-27): a remux with H.264 video plays through hls.js on these segments instead of the progressive pipe. hls.js keeps 60 s (up to 120 s) ahead and 60 s behind, segments are browser-cached (`private, max-age=3600`), and a dropped request retries one segment. The pipe has no `Range` support: over Wi-Fi Chrome reconnected with `Range: bytes=N-`, ffmpeg restarted at the stream's `start`, and the picture jumped back to the last seek point. A fatal hls.js error (409 without a keyframe index) falls back to the pipe. Direct play keeps `ServeFile` (ranged). The plan request retries a network failure three times (1, 2, 3 s), and a `MEDIA_ERR_NETWORK` on a stream reloads it at the playhead up to three times.
 - Web re-encodes (2026-12-09) play through these sessions too, not the pipe: a dropped connection on the pipe restarted ffmpeg at the stream's start. hls.js keeps 20 s (up to 30 s) ahead for a re-encode, against 60 s (up to 120 s) for a remux, because every second ahead is encoded at full speed after each seek; with the server's own 30 s lead that is about 50 s ready. Segment requests wait up to 45 s for ffmpeg (`SEGMENT_WAIT`), so hls.js allows 45 s to the first byte.
 - Pipe reconnects (2026-12-09): ExoPlayer and Chrome reconnect a dropped pipe with `Range: bytes=N-`, get the stream from its start and skip N bytes themselves. Those bytes used to be paced at real time, so a reconnect 40 min into a film buffered for about 40 min. Now the first N bytes go out unpaced and the pace clock restarts where they end (`playback::range_start`, `Progress::clock_from_now`). A re-encode still has to encode those N bytes again.
-- Shortcuts: Android and share links still use the progressive stream (ExoPlayer skips the bytes itself when a range request gets a 200). Remux of HEVC, VP9 or AV1 stays on the pipe. HEVC copied into TS needs a player that decodes HEVC in MPEG-TS (untested), so for HEVC an HLS client should ask without `hevc=true` and get a re-encode. No fMP4 segments.
+- Android (2026-12-09) plays a re-encode and an H.264 remux from these sessions too (`media3-exoplayer-hls`, `StreamRoute.useHls`), buffering 30 s ahead of a re-encode and 30-90 s ahead of a remux; the media client's read timeout is 50 s, above `SEGMENT_WAIT`.
+- Shortcuts: share links still use the progressive stream (ExoPlayer skips the bytes itself when a range request gets a 200). Remux of HEVC, VP9 or AV1 stays on the pipe. HEVC copied into TS needs a player that decodes HEVC in MPEG-TS (untested), so for HEVC an HLS client should ask without `hevc=true` and get a re-encode. No fMP4 segments.
 
 ## 7. Intro and credits markers (skip intro, up next)
 

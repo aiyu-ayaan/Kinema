@@ -30,3 +30,15 @@ object StreamSeek {
         return if (local in from..to) local else null
     }
 }
+
+/** Which stream a plan plays from. */
+object StreamRoute {
+    /**
+     * HLS segments for a re-encode (always H.264) and for a remux of H.264: a dropped connection retries one segment
+     * and a seek reuses what the server already cut, where the pipe had to start over. A remux of HEVC, VP9 or AV1
+     * stays on the pipe: the segments are MPEG-TS, which cannot carry VP9, and HEVC in TS is untested. [hlsOk] goes
+     * false once HLS failed for this title.
+     */
+    fun useHls(mode: String, videoCodec: String?, hlsOk: Boolean): Boolean =
+        hlsOk && (mode == "transcode" || (mode == "remux" && videoCodec == "h264"))
+}

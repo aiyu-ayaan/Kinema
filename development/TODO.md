@@ -187,6 +187,7 @@ Trigger: transcode-only viewing took every core while Plex stayed quiet on the s
 - [x] Web: re-encodes play from HLS segments; buffer 20-30 s ahead for a re-encode, 60-120 s for a remux
 - [x] Web: buffered-ahead band on the seek bar
 - [x] Android: 30-90 s buffer, 30 s back buffer, reload at the playhead after a network error
-- [ ] Android: play remux / re-encode through HLS (`media3-exoplayer-hls`); align OkHttp `readTimeout` (30 s) with `SEGMENT_WAIT` (45 s)
+- [x] Android: play remux / re-encode through HLS (`media3-exoplayer-hls`); media client `readTimeout` 50 s, above `SEGMENT_WAIT` (45 s). Checked on an emulator.
+- [ ] Server: a killed server leaves SIGSTOPped HLS ffmpeg runs behind (`kill_on_drop` never runs); reap them at startup
 - [ ] Warm the next episode's plan and first segment near the end of an episode
 - [ ] Confirm on a phone over Wi-Fi

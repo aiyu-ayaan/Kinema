@@ -151,12 +151,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.TrackGroupArray
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -169,10 +176,12 @@ import com.aiyu.kinema.core.ItemDetail
 import com.aiyu.kinema.core.PlayCaps
 import com.aiyu.kinema.core.PlaybackPlan
 import com.aiyu.kinema.core.Stream
+import com.aiyu.kinema.core.StreamRoute
 import com.aiyu.kinema.core.StreamSeek
 import com.aiyu.kinema.core.parseVtt
 import com.aiyu.kinema.playback.Playback
 import com.aiyu.kinema.ui.theme.PlayerTheme
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Locale
 import kotlinx.coroutines.async
@@ -334,6 +343,8 @@ private fun Player(
 
     /** The current stream is an ffmpeg pipe (remux or re-encode), not the file; read on ExoPlayer's loader thread. */
     val piped = remember { AtomicBoolean(false) }
+    /** The current stream is re-encoded HLS: every second buffered ahead is encoded at full speed after a seek. */
+    val reencoding = remember { AtomicBoolean(false) }
     val player = remember(api) {
         // A pipe cannot seek: ExoPlayer's own retry asks for `Range: bytes=N-`, gets the stream from its start and
         // reads N bytes again (a re-encode encodes them again). Failing at once lets onPlayerError restart ffmpeg at
@@ -342,18 +353,36 @@ private fun Player(
             override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
                 if (piped.get()) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
-        // Streams go through the server client: its certificate pin and the session header.
+        // 30-90 s ahead instead of a flat 50 s: a direct-played file or a remux fills further on a good link, and the
+        // byte cap ExoPlayer keeps by default bounds memory on high-bitrate files. A re-encode stops at 30 s: the
+        // server keeps 30 s more cut, so it encodes about a minute after a seek instead of two. 30 s kept behind
+        // makes a short skip back instant.
+        val buffer = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 90_000, 2_500, 5_000)
+            .setBackBuffer(30_000, true)
+            .build()
+        // Kotlin's `by` does not forward Java default methods, so every one DefaultLoadControl implements is forwarded
+        // by hand; a missing one falls to LoadControl's stub, which throws.
+        val loadControl = object : LoadControl by buffer {
+            override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+                !(reencoding.get() && parameters.bufferedDurationUs >= REENCODE_AHEAD_US) && buffer.shouldContinueLoading(parameters)
+            override fun onPrepared(playerId: PlayerId) = buffer.onPrepared(playerId)
+            override fun onTracksSelected(parameters: LoadControl.Parameters, trackGroups: TrackGroupArray, trackSelections: Array<out ExoTrackSelection>) =
+                buffer.onTracksSelected(parameters, trackGroups, trackSelections)
+            override fun onStopped(playerId: PlayerId) = buffer.onStopped(playerId)
+            override fun onReleased(playerId: PlayerId) = buffer.onReleased(playerId)
+            override fun getBackBufferDurationUs(playerId: PlayerId) = buffer.getBackBufferDurationUs(playerId)
+            override fun retainBackBufferFromKeyframe(playerId: PlayerId) = buffer.retainBackBufferFromKeyframe(playerId)
+            override fun shouldStartPlayback(parameters: LoadControl.Parameters) = buffer.shouldStartPlayback(parameters)
+            override fun shouldContinuePreloading(playerId: PlayerId, timeline: Timeline, mediaPeriodId: MediaSource.MediaPeriodId, bufferedDurationUs: Long) =
+                buffer.shouldContinuePreloading(playerId, timeline, mediaPeriodId, bufferedDurationUs)
+        }
+        // Streams go through the server client: its certificate pin and the session header. An HLS segment request
+        // waits until ffmpeg has cut it (the server's SEGMENT_WAIT, 45 s), longer than the client's usual 30 s.
+        val media = api.client.newBuilder().readTimeout(50, TimeUnit.SECONDS).build()
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(api.client)).setLoadErrorHandlingPolicy(retries))
-            // 30-90 s ahead instead of a flat 50 s: a direct-played file fills further on a good link, and the byte
-            // cap ExoPlayer keeps by default bounds memory on high-bitrate files. A piped stream's server stays 30 s
-            // ahead of real time, so this holds whatever it sends. 30 s kept behind makes a short skip back instant.
-            .setLoadControl(
-                DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(30_000, 90_000, 2_500, 5_000)
-                    .setBackBuffer(30_000, true)
-                    .build(),
-            )
+            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(media)).setLoadErrorHandlingPolicy(retries))
+            .setLoadControl(loadControl)
             // Pauses for calls and other apps' audio, and when headphones are unplugged, like any media app.
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -378,6 +407,12 @@ private fun Player(
     var cues by remember { mutableStateOf<List<Cue>>(emptyList()) }
     // Remux and transcode streams start at `offset`, so the title's time is offset + the player's position.
     var offset by remember { mutableDoubleStateOf(0.0) }
+    /** The stream holds the whole title (direct play or HLS): seeks are plain player seeks, no offset. */
+    var whole by remember { mutableStateOf(true) }
+    /** HLS until it fails for this title; then the pipe. */
+    var hlsOk by remember { mutableStateOf(true) }
+    var hls by remember { mutableStateOf(false) }
+    val videoCodec = remember(file) { file.streams.firstOrNull { it.type == "video" }?.codec }
     // Copied video starts on the keyframe before the asked time and the pipe cannot seek: the lead-in plays fast and
     // silent up to this stream position (ms), with the clock held on the target.
     var catchUpMs by remember { mutableStateOf<Long?>(null) }
@@ -448,10 +483,18 @@ private fun Player(
                             .build(),
                     ).build()
                     catchUpMs = null
-                    piped.set(p.mode != "direct")
+                    hls = StreamRoute.useHls(p.mode, videoCodec, hlsOk)
+                    whole = p.mode == "direct" || hls
+                    piped.set(!whole)
+                    reencoding.set(hls && p.mode == "transcode")
                     if (p.mode == "direct") {
                         offset = 0.0
                         player.setMediaItem(media(api.streamUrl(file.id, audioIdx, caps, 0.0)), (at * 1000).toLong())
+                    } else if (hls) {
+                        // The playlist covers the whole title; the server starts ffmpeg at the segment asked for.
+                        offset = 0.0
+                        val item = media(api.hlsUrl(file.id, audioIdx, caps)).buildUpon().setMimeType(MimeTypes.APPLICATION_M3U8).build()
+                        player.setMediaItem(item, (at * 1000).toLong())
                     } else {
                         // ffmpeg gets the requested time; p.start is where its output really begins.
                         offset = p.start
@@ -467,7 +510,7 @@ private fun Player(
 
     fun seek(to: Double) {
         val target = to.coerceIn(0.0, duration?.minus(1)?.coerceAtLeast(0.0) ?: Double.MAX_VALUE)
-        if (plan?.mode == "direct") {
+        if (plan != null && whole) {
             time = target
             player.seekTo((target * 1000).toLong())
         } else {
@@ -516,6 +559,13 @@ private fun Player(
                         delay(delayMs)
                         if (seq == loadSeq) load(audio, at)
                     }
+                    return
+                }
+                // The playlist refused (409: no keyframe index yet) or a stream ExoPlayer cannot read: the pipe still
+                // plays it, as on the web.
+                if (hls && !network) {
+                    hlsOk = false
+                    load(audio, now())
                     return
                 }
                 buffering = false
@@ -811,6 +861,9 @@ private fun Player(
 private const val SEEK_STREAK_MS = 700L
 /** Lead-ins shorter than this play as they are. */
 private const val CATCH_UP_MIN_MS = 250L
+
+/** Buffer ahead of a re-encode over HLS; see the player's load control. */
+private const val REENCODE_AHEAD_US = 30_000_000L
 /** Passes a 5 s keyframe gap in under a second and still stops within a frame or two. */
 private const val CATCH_UP_SPEED = 8f
 

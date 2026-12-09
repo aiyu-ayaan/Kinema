@@ -1,7 +1,9 @@
 package com.aiyu.kinema.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamSeekTest {
@@ -32,5 +34,14 @@ class StreamSeekTest {
     @Test
     fun anUnseekableStreamAlwaysRestarts() {
         assertNull(seek(650.0, seekable = false))
+    }
+
+    @Test
+    fun hlsForReencodesAndH264RemuxOnly() {
+        assertTrue(StreamRoute.useHls("transcode", "hevc", hlsOk = true))
+        assertTrue(StreamRoute.useHls("remux", "h264", hlsOk = true))
+        assertFalse(StreamRoute.useHls("remux", "hevc", hlsOk = true))
+        assertFalse(StreamRoute.useHls("direct", "h264", hlsOk = true))
+        assertFalse(StreamRoute.useHls("transcode", "h264", hlsOk = false))
     }
 }

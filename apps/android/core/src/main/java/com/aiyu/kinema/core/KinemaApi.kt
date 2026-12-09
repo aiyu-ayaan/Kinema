@@ -210,6 +210,8 @@ class KinemaApi(val baseUrl: String, pin: String?, connectSeconds: Long = 6, pri
         call("GET", "/files/$fileId/plan?${playQuery(audio, caps, start)}", PlaybackPlan.serializer())
 
     fun streamUrl(fileId: Long, audio: Int?, caps: PlayCaps, start: Double) = url("/stream/$fileId?${playQuery(audio, caps, start)}")
+    /** VOD playlist of the server's HLS segments: a seek reuses what is cut, a dropped request retries one segment. */
+    fun hlsUrl(fileId: Long, audio: Int?, caps: PlayCaps) = url("/hls/$fileId/index.m3u8?${playQuery(audio, caps, 0.0)}")
 
     /** WebVTT text of a text subtitle stream. The first request extracts it from the whole file, which can take minutes. */
     suspend fun subtitle(streamId: Long) = send("GET", "/subtitles/$streamId", readSeconds = 300)
