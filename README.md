@@ -113,6 +113,49 @@ wget https://raw.githubusercontent.com/aiyu-ayaan/Kinema/master/docker-compose.y
 MEDIA_DIR=/path/to/media docker compose up -d
 ```
 
+### Remote Access (Cloudflare Tunnel or Reverse Proxy)
+
+Kinema needs no port forwarding. Put it behind a tunnel or a reverse proxy, then tell it about that in two places.
+
+1. **Public address.** In the web UI, open Settings › Network and set *Public address* to the URL people use from outside, e.g. `https://kinema.example.com`. The apps use it to stream away from home.
+2. **Trusted proxy.** Kinema reads the real client address from `X-Forwarded-For` only when the request comes from a proxy you list. Until you list it, every request through the proxy counts as remote. This fails safe: one-tap profiles and the LAN PIN stay home-only. Edit the server's settings file (`/var/lib/kinema/kinema.toml` for the installer, next to the data folder for Docker):
+
+   ```toml
+   [network]
+   trusted_proxies = ["127.0.0.1", "::1"]   # cloudflared or nginx on the same machine; add a LAN IP or CIDR for a proxy elsewhere
+   ```
+
+   Then `sudo systemctl restart kinema`.
+
+   If the tunnel's service points at the server's LAN IP (e.g. `https://192.168.1.115:3000` in the Cloudflare dashboard) rather than `localhost`, Kinema sees requests come from that IP: list it too, e.g. `trusted_proxies = ["127.0.0.1", "::1", "192.168.1.115"]`. To find the address, run `sudo ss -tnp '( sport = :3000 )'` while the page loads.
+
+To check it, open `https://kinema.example.com/api/net/ip` from a phone on mobile data. It should show the phone's address. `{"ip":null}` means the proxy's address is missing from `trusted_proxies`.
+
+#### Faster at home: LAN media route (optional)
+
+A browser at home that opens the public URL would send every poster and video segment out through the tunnel and back. Set a LAN name and Kinema loads media straight from the server instead. The page stays on the public URL. When you leave home, it falls back to the tunnel by itself, and a video keeps playing from where it was.
+
+1. **DNS:** a name such as `lan.example.com` with an `A` record pointing at the server's LAN IP, e.g. `192.168.1.115`. On Cloudflare, set the record to *DNS only* (grey cloud), not proxied. Private IPs are fine in public DNS. Some routers block them ("DNS rebinding protection"); allow the name there if it does not resolve at home.
+2. **Certificate:** the page is `https`, so the LAN name needs a real certificate; a browser will not load `http` media from an `https` page. The domain cannot be checked over the internet, so use a DNS challenge. Example with acme.sh and a Cloudflare API token limited to *Zone › DNS › Edit*:
+
+   ```bash
+   export CF_Token=<token>
+   acme.sh --issue --dns dns_cf -d lan.example.com
+   ```
+
+   Serve it on the LAN with nginx (`listen 443 ssl; server_name lan.example.com; proxy_pass http://127.0.0.1:3000;` and `proxy_buffering off;`). Kinema's own `[tls]` section (`cert_path`, `key_path`) also works, but then the tunnel must reach Kinema over `https` too.
+3. **Kinema:** add the name to `kinema.toml` and restart:
+
+   ```toml
+   [network]
+   trusted_proxies = ["127.0.0.1", "::1"]
+   lan_url = "https://lan.example.com"
+   ```
+
+   The log shows `LAN media route: home clients share public address [...]`. If it warns instead, the public address or `trusted_proxies` is wrong.
+
+How it decides: the server learns its own public address by calling its public URL. A browser whose address matches it (same IPv4, or same IPv6 /64) is offered the LAN name. The browser then checks that the LAN name answers as the same server within 2 seconds. This only picks where media loads from. It never grants access: every request still needs the sign-in token. Details: [development/docs/media-pipeline.md § 6b](development/docs/media-pipeline.md).
+
 ---
 
 ## Documentation
