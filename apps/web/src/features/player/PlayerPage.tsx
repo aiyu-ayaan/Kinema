@@ -331,13 +331,33 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
           },
         },
       })
+      let recovered = false
       player.on(Hls.Events.ERROR, (_e, data) => {
         if (!data.fatal) return
-        // No keyframe index yet (409) or a stream hls.js cannot read: the progressive pipe still plays it.
+        // A decode hiccup: hls.js rebuilds its media buffers in place, once.
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
+          recovered = true
+          player?.recoverMediaError()
+          return
+        }
         player?.destroy()
         player = null
+        const at = seekTarget.current ?? offset.current + v.currentTime
+        // Segments stopped coming (Wi-Fi gone for longer than hls.js retries): start HLS again at the playhead,
+        // 1, 2, 3 s apart, rather than leave the rest of the title on the pipe. A seek meanwhile wins.
+        const fragment = data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR || data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT
+        if (fragment && netRetries.current < 3) {
+          const delay = ++netRetries.current * 1000
+          const seq = loadSeq.current
+          setWaiting(true)
+          window.setTimeout(() => {
+            if (!gone && seq === loadSeq.current) load(hls.audio, at)
+          }, delay)
+          return
+        }
+        // No keyframe index yet (409) or a stream hls.js cannot read: the progressive pipe still plays it.
         hlsOk.current = false
-        load(hls.audio, seekTarget.current ?? offset.current + v.currentTime)
+        load(hls.audio, at)
       })
       player.loadSource(hls.url)
       player.attachMedia(v)
