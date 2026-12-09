@@ -32,6 +32,7 @@ import { t } from '@/lib/i18n'
 import { useIsAdmin } from '@/lib/auth'
 import { mpvBridge, useMpv } from '@/lib/mpv'
 import type { ItemDetail, PlaybackPlan, Stream } from '@/lib/types'
+import { firstSegment, usesHls } from '@/lib/streamRoute'
 import { parseVtt, type Cue } from '@/lib/vtt'
 import { MarkerEditor } from './MarkerEditor'
 import { MpvPlayer } from './MpvPlayer'
@@ -43,6 +44,11 @@ import { SkipPill, UP_NEXT_S, UpNextCard, UpNextList, WatchDetails } from './Wat
 
 /** Lead-ins shorter than this play as they are. */
 const CATCH_UP_MIN_S = 0.25
+/**
+ * Seconds before the end when the next title is warmed. Under the server's 60 s idle timeout for an HLS session, so
+ * the segments it cuts are still there when the next title starts.
+ */
+const WARM_NEXT_S = 45
 /** Fast enough to pass a 5 s keyframe gap in well under a second, slow enough to stop within a frame or two. */
 const CATCH_UP_RATE = 8
 
@@ -217,8 +223,7 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
   // Remux and re-encode play from HLS segments: a dropped request retries one segment, where the pipe had to
   // start over. A failed HLS start falls back to the pipe.
   const hlsOk = useRef(typeof MediaSource !== 'undefined')
-  // A remux copies the video: TS cannot carry VP9, and HEVC in TS is untested. A re-encode is always H.264.
-  const copiesH264 = useRef(file.streams.find((s) => s.type === 'video')?.codec === 'h264')
+  const videoCodec = useRef(file.streams.find((s) => s.type === 'video')?.codec)
   const watchedSent = useRef(false)
   const planned = useRef(false)
   /** Absolute time being sought to; timeupdates are ignored until it lands. */
@@ -278,7 +283,7 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
           pendingSeek.current = at
           setHls(null)
           setSrc(api.streamUrl(file.id, audioIdx, caps.current, 0))
-        } else if (hlsOk.current && (p.mode === 'transcode' || (p.mode === 'remux' && copiesH264.current))) {
+        } else if (usesHls(p.mode, videoCodec.current, hlsOk.current)) {
           whole.current = true
           offset.current = 0
           pendingSeek.current = at
@@ -530,6 +535,28 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
   const prevId = item.kind === 'episode' ? detail.prev_id : null
   const nextId = detail.next_id
   const playOther = useCallback((id: number | null) => id != null && navigate(`/play/${id}?t=0`, { replace: true }), [navigate])
+
+  // Near the end, the next title is warmed the way a feed loads the next clips: its details (the page opens at once),
+  // its plan, and for HLS the playlist and first segment, so the server cuts and caches its first 30 s and pauses.
+  // Once per title; a failure only means it starts cold.
+  const warmed = useRef(false)
+  const nearEnd = duration != null && duration - time <= WARM_NEXT_S && time > 0
+  useEffect(() => {
+    if (!nearEnd || nextId == null || warmed.current) return
+    warmed.current = true
+    void (async () => {
+      const next = await qc.fetchQuery({ queryKey: ['item', nextId], queryFn: () => api.item(nextId) })
+      const f = next.files[0]
+      if (!f) return
+      const p = await api.plan(f.id, null, caps.current, 0)
+      const codec = f.streams.find((s) => s.type === 'video')?.codec
+      if (!usesHls(p.mode, codec, typeof MediaSource !== 'undefined')) return
+      const url = api.hlsUrl(f.id, null, caps.current)
+      const seg = firstSegment(await (await fetch(url)).text())
+      // Cached by the browser (private, max-age=3600): hls.js gets it from there.
+      if (seg) await fetch(new URL(seg, new URL(url, window.location.href)))
+    })().catch(() => {})
+  }, [nearEnd, nextId, qc])
 
   // Progress every 10 s while playing, and once on leaving.
   useEffect(() => {
