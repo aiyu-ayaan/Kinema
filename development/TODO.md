@@ -188,7 +188,7 @@ Trigger: transcode-only viewing took every core while Plex stayed quiet on the s
 - [x] Web: buffered-ahead band on the seek bar
 - [x] Android: 30-90 s buffer, 30 s back buffer, reload at the playhead after a network error
 - [x] Android: play remux / re-encode through HLS (`media3-exoplayer-hls`); media client `readTimeout` 50 s, above `SEGMENT_WAIT` (45 s). Checked on an emulator.
-- [ ] Server: a killed server leaves SIGSTOPped HLS ffmpeg runs behind (`kill_on_drop` never runs); reap them at startup
+- [x] Server: a killed server left SIGSTOPped HLS ffmpeg runs behind; playback children now get `PR_SET_PDEATHSIG(SIGKILL)` on Linux. Checked: `kill -9` of the server with a paused HLS run, ffmpeg gone. Windows job object not done
 - [x] Web: warm the next title's details, plan and first HLS segment 45 s before the end
 - [x] Android: the same warm-up for the next episode (server pre-cut only; ExoPlayer has no shared cache). Compiled and unit-tested, not run on a device
 - [ ] Confirm on a phone over Wi-Fi
