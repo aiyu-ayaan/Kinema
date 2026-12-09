@@ -158,6 +158,8 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import kotlin.math.roundToInt
@@ -171,6 +173,7 @@ import com.aiyu.kinema.core.StreamSeek
 import com.aiyu.kinema.core.parseVtt
 import com.aiyu.kinema.playback.Playback
 import com.aiyu.kinema.ui.theme.PlayerTheme
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Locale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -329,9 +332,19 @@ private fun Player(
     val audios = remember(file) { file.streams.filter { it.type == "audio" } }
     val subs = remember(file) { file.streams.filter { it.type == "subtitle" } }
 
+    /** The current stream is an ffmpeg pipe (remux or re-encode), not the file; read on ExoPlayer's loader thread. */
+    val piped = remember { AtomicBoolean(false) }
     val player = remember(api) {
+        // A pipe cannot seek: ExoPlayer's own retry asks for `Range: bytes=N-`, gets the stream from its start and
+        // reads N bytes again (a re-encode encodes them again). Failing at once lets onPlayerError restart ffmpeg at
+        // the playhead instead. Ranged retries of a direct-played file are real seeks and keep the default.
+        val retries = object : DefaultLoadErrorHandlingPolicy() {
+            override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+                if (piped.get()) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+        }
         // Streams go through the server client: its certificate pin and the session header.
-        ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(api.client)))
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(api.client)).setLoadErrorHandlingPolicy(retries))
             // 30-90 s ahead instead of a flat 50 s: a direct-played file fills further on a good link, and the byte
             // cap ExoPlayer keeps by default bounds memory on high-bitrate files. A piped stream's server stays 30 s
             // ahead of real time, so this holds whatever it sends. 30 s kept behind makes a short skip back instant.
@@ -435,6 +448,7 @@ private fun Player(
                             .build(),
                     ).build()
                     catchUpMs = null
+                    piped.set(p.mode != "direct")
                     if (p.mode == "direct") {
                         offset = 0.0
                         player.setMediaItem(media(api.streamUrl(file.id, audioIdx, caps, 0.0)), (at * 1000).toLong())
@@ -493,8 +507,15 @@ private fun Player(
                 // giving up, as the web player does. A fresh request restarts a piped stream at the playhead.
                 val network = e.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                 if (network && netRetries < 3) {
-                    netRetries++
-                    load(audio, now())
+                    // 1, 2, 3 s apart, so a short outage passes before the error screen; a seek meanwhile wins.
+                    val delayMs = ++netRetries * 1000L
+                    val at = now()
+                    val seq = loadSeq
+                    buffering = true
+                    scope.launch {
+                        delay(delayMs)
+                        if (seq == loadSeq) load(audio, at)
+                    }
                     return
                 }
                 buffering = false
