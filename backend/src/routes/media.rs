@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio_util::io::ReaderStream;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
@@ -349,28 +350,48 @@ pub(crate) async fn stream_for(
     };
     let stream_slot = Counted::new(&state.active_streams);
     let skip = playback::range_start(req.headers().get(RANGE).and_then(|v| v.to_str().ok()));
-    let mut child = playback::stream_command(
-        &bins,
-        &path,
-        q.start.max(0.0),
-        c.video.map(|i| track(&c.streams[i])),
-        c.audio.map(|i| track(&c.streams[i])),
-        copy_video,
-        copy_audio,
-        playback::Encode {
-            preset: &settings.transcode_preset,
-            crf: settings.transcode_crf,
-            max_height: settings.transcode_max_height,
-            threads: playback::transcode_threads(
-                settings.transcode_threads,
-                settings.max_transcodes,
-            ),
-            hardware: settings.transcode_hardware,
-        },
-    )
-    .spawn()?;
+    let spawn = |hardware: bool| {
+        playback::stream_command(
+            &bins,
+            &path,
+            q.start.max(0.0),
+            c.video.map(|i| track(&c.streams[i])),
+            c.audio.map(|i| track(&c.streams[i])),
+            copy_video,
+            copy_audio,
+            playback::Encode {
+                preset: &settings.transcode_preset,
+                crf: settings.transcode_crf,
+                max_height: settings.transcode_max_height,
+                threads: playback::transcode_threads(
+                    settings.transcode_threads,
+                    settings.max_transcodes,
+                ),
+                hardware,
+            },
+        )
+        .spawn()
+    };
+    let gpu = settings.transcode_hardware && !copy_video && bins.hw_encoder.is_some();
+    let mut child = spawn(settings.transcode_hardware)?;
+    let mut stdout = BufReader::with_capacity(
+        256 * 1024,
+        child.stdout.take().ok_or_else(ApiError::internal)?,
+    );
+    // The GPU passed the startup test but can fail later (driver reset, session limit). Its run then
+    // ends without a byte; waiting for the first bytes lets this stream start again on libx264.
+    if gpu && stdout.fill_buf().await.map_or(true, |b| b.is_empty()) {
+        tracing::warn!(
+            "GPU encode failed for file {}; falling back to libx264",
+            c.file.id
+        );
+        child = spawn(false)?;
+        stdout = BufReader::with_capacity(
+            256 * 1024,
+            child.stdout.take().ok_or_else(ApiError::internal)?,
+        );
+    }
     let started = std::time::Instant::now();
-    let stdout = child.stdout.take().ok_or_else(ApiError::internal)?;
     let progress = child.stderr.take().map(playback::Progress::watch);
     // The stream owns the child: when the client goes away the body drops and
     // kill_on_drop stops ffmpeg, so abandoned sessions never keep encoding.

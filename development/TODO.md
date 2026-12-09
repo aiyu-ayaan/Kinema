@@ -121,7 +121,7 @@ Trigger: transcode-only viewing took every core while Plex stayed quiet on the s
 - [ ] Measure x264 changes (lead, threads, maxrate) on real files, and everything on the Pi 5
 - [ ] Quick Sync: needs `-init_hw_device qsv` and hw frames; rejected as written on the laptop
 - [ ] VA-API: bundled ffmpeg aborts against the host libva (`vaMapBuffer2`); see the packaging spike
-- [ ] Per-stream fallback to libx264 when the GPU encoder fails after startup
+- [x] Per-stream fallback to libx264 when the GPU encoder fails after startup: pipe waits for the first bytes, HLS retries the run once. Checked with an ffmpeg wrapper that passes the startup NVENC test and fails real encodes
 - [ ] AMF (AMD on Windows)
 
 ## Locked fields, polling, playlists (2026-10-22)

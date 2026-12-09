@@ -120,8 +120,8 @@ fn lists_drm(help: &str) -> bool {
 
 /// An encoder listed by `ffmpeg -encoders` can still lack its driver, GPU or runtime, so each
 /// candidate encodes a few frames of black with the exact arguments a stream would use.
-/// shortcut: tested once at startup, so a GPU that fails later (driver reset, session limit) fails the
-/// stream instead of falling back; retry with libx264 per stream if that shows up.
+/// Tested once at startup; a GPU that fails later (driver reset, session limit) is caught per stream,
+/// which then starts again on libx264 (`routes/media.rs` stream_for, `hls.rs` Session::drop_gpu).
 fn find_hw_encoder(ffmpeg: &Path) -> Option<HwEncoder> {
     [HwEncoder::Nvenc, HwEncoder::Qsv]
         .into_iter()

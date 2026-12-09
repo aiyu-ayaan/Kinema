@@ -36,7 +36,7 @@ impl OwnedTrack {
     }
 }
 
-/// Everything a run needs, fixed for the session's life.
+/// Everything a run needs, fixed for the session's life (except `hardware`, dropped when the GPU fails).
 #[derive(Debug, Clone)]
 pub struct Spec {
     pub path: PathBuf,
@@ -86,6 +86,17 @@ impl Session {
 
     fn reencode(&self) -> bool {
         !self.spec.copy_video && self.spec.video.is_some()
+    }
+
+    /// Turns the GPU encoder off for this session; false when it was not in use.
+    fn drop_gpu(&mut self, state: &AppState) -> bool {
+        let gpu = self.spec.hardware
+            && self.reencode()
+            && state.bins.as_ref().is_some_and(|b| b.hw_encoder.is_some());
+        if gpu {
+            self.spec.hardware = false;
+        }
+        gpu
     }
 
     /// Picks up segments the run finished, and notices when it ended.
@@ -277,6 +288,15 @@ impl HlsSessions {
                         return Ok(s.dir.join(format!("{run}-{n}.ts")));
                     }
                     Fetch::Wait => s.throttle(),
+                    // The GPU passed the startup test but failed now (driver reset, session limit): this
+                    // session encodes with libx264 from here on.
+                    Fetch::Restart if restarted && s.drop_gpu(state) => {
+                        warn!(
+                            "GPU encode failed for file {}; HLS falls back to libx264",
+                            s.file_id
+                        );
+                        s.start_run(state, n).await?;
+                    }
                     // A run started for this request that died without the segment will not do better.
                     Fetch::Restart if restarted => {
                         warn!("HLS run for file {} ended before segment {n}", s.file_id);
