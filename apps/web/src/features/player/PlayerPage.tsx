@@ -153,7 +153,7 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
   const [plan, setPlan] = useState<PlaybackPlan | null>(null)
   const [src, setSrc] = useState<string | null>(null)
   // A remux served as HLS segments instead of `src`: hls.js feeds the element through Media Source.
-  const [hls, setHls] = useState<{ url: string; at: number; audio: number | null } | null>(null)
+  const [hls, setHls] = useState<{ url: string; at: number; audio: number | null; reencode: boolean } | null>(null)
   // null until the first plan: the server picks the track from the language settings.
   const [audio, setAudio] = useState<number | null>(null)
   const [subId, setSubId] = useState<number | null>(null)
@@ -202,8 +202,11 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
   const mode = useRef<PlaybackPlan['mode']>('direct')
   /** The element holds the whole title (direct play or HLS): seeks are plain currentTime seeks, no offset. */
   const whole = useRef(true)
-  // Copied H.264 only: TS cannot carry VP9, and HEVC in TS is untested. A failed HLS start falls back to the pipe.
-  const hlsOk = useRef(file.streams.find((s) => s.type === 'video')?.codec === 'h264' && typeof MediaSource !== 'undefined')
+  // Remux and re-encode play from HLS segments: a dropped request retries one segment, where the pipe had to
+  // start over. A failed HLS start falls back to the pipe.
+  const hlsOk = useRef(typeof MediaSource !== 'undefined')
+  // A remux copies the video: TS cannot carry VP9, and HEVC in TS is untested. A re-encode is always H.264.
+  const copiesH264 = useRef(file.streams.find((s) => s.type === 'video')?.codec === 'h264')
   const watchedSent = useRef(false)
   const planned = useRef(false)
   /** Absolute time being sought to; timeupdates are ignored until it lands. */
@@ -262,12 +265,12 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
           pendingSeek.current = at
           setHls(null)
           setSrc(api.streamUrl(file.id, audioIdx, caps.current, 0))
-        } else if (p.mode === 'remux' && hlsOk.current) {
+        } else if (hlsOk.current && (p.mode === 'transcode' || (p.mode === 'remux' && copiesH264.current))) {
           whole.current = true
           offset.current = 0
           pendingSeek.current = at
           setSrc(null)
-          setHls({ url: api.hlsUrl(file.id, audioIdx, caps.current), at, audio: audioIdx })
+          setHls({ url: api.hlsUrl(file.id, audioIdx, caps.current), at, audio: audioIdx, reencode: p.mode === 'transcode' })
         } else {
           whole.current = false
           setHls(null)
@@ -297,10 +300,23 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
       if (gone) return
       player = new Hls({
         startPosition: hls.at,
-        // A minute ahead rides out Wi-Fi dips; the server keeps 10 min of cut segments for seeks back.
-        maxBufferLength: 60,
-        maxMaxBufferLength: 120,
+        // The server cuts THROTTLE_AHEAD_S (30 s) past the last segment asked for, so it has that much ready
+        // beyond this buffer. A remux is cheap disk copying: a minute or two ahead rides out Wi-Fi dips. A re-encode
+        // costs CPU for every second ahead, all of it again after a seek: 20 s here keeps the server about 50 s
+        // ahead. The server keeps 10 min of cut segments for seeks back.
+        maxBufferLength: hls.reencode ? 20 : 60,
+        maxMaxBufferLength: hls.reencode ? 30 : 120,
         backBufferLength: 60,
+        // The server holds a segment request until ffmpeg has cut it (SEGMENT_WAIT, 45 s): the first re-encoded
+        // segment after a seek on a slow machine must not time out and retry while it is being made.
+        fragLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: 45_000,
+            maxLoadTimeMs: 120_000,
+            timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
+            errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 },
+          },
+        },
       })
       player.on(Hls.Events.ERROR, (_e, data) => {
         if (!data.fatal) return
