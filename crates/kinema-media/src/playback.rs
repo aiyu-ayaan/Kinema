@@ -404,7 +404,9 @@ pub(crate) fn ffmpeg_command(
     if hls.is_none() {
         // Progress for the throttle (Progress::watch). A remux is cheap on CPU, but unpaced it sends the
         // whole title at link speed and a seek's small requests queue behind it on the same connection.
-        cmd.args(["-progress", "pipe:2", "-nostats"]);
+        // Every 0.1 s, not the default 0.5 s: between two reports a copy-only remux off a cached disk wrote a whole
+        // title before the pace saw it. -stats_period needs ffmpeg 4.4; the Raspberry Pi build is 5.1.
+        cmd.args(["-progress", "pipe:2", "-nostats", "-stats_period", "0.1"]);
     }
     if hw_decode.is_some() {
         cmd.args(["-hwaccel", "drm"]);
