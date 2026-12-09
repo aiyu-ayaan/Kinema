@@ -181,6 +181,7 @@ import com.aiyu.kinema.core.StreamSeek
 import com.aiyu.kinema.core.parseVtt
 import com.aiyu.kinema.playback.Playback
 import com.aiyu.kinema.ui.theme.PlayerTheme
+import java.net.URI
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Locale
@@ -594,6 +595,23 @@ private fun Player(
         }
     }
 
+    // Near the end, the next episode is warmed the way a feed loads the next clips: its plan, and for HLS its playlist
+    // and first segment, so the server cuts its first 30 s and pauses (the session idles out after 60 s, hence 45 s).
+    // A failure only means it starts cold.
+    val nearEnd = duration != null && time > 0 && duration - time <= WARM_NEXT_S
+    LaunchedEffect(nearEnd) {
+        val next = detail.nextId
+        if (!nearEnd || next == null) return@LaunchedEffect
+        repository.request { a ->
+            val f = a.item(next).files.firstOrNull() ?: return@request
+            val p = a.plan(f.id, null, caps, 0.0)
+            if (!StreamRoute.useHls(p.mode, f.streams.firstOrNull { it.type == "video" }?.codec, hlsOk = true)) return@request
+            val list = a.hlsUrl(f.id, null, caps)
+            val segment = StreamRoute.firstSegment(String(a.bytes(list))) ?: return@request
+            a.bytes(URI(list).resolve(segment).toString())
+        }
+    }
+
     // The clock, and progress every 10s while playing; watched once 92% is seen.
     LaunchedEffect(player) {
         var lastReport = 0L
@@ -861,6 +879,9 @@ private fun Player(
 private const val SEEK_STREAK_MS = 700L
 /** Lead-ins shorter than this play as they are. */
 private const val CATCH_UP_MIN_MS = 250L
+
+/** Seconds before the end when the next episode is warmed; under the server's 60 s HLS idle timeout. */
+private const val WARM_NEXT_S = 45.0
 
 /** Buffer ahead of a re-encode over HLS; see the player's load control. */
 private const val REENCODE_AHEAD_US = 30_000_000L

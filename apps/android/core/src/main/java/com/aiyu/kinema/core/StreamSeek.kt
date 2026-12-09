@@ -41,4 +41,8 @@ object StreamRoute {
      */
     fun useHls(mode: String, videoCodec: String?, hlsOk: Boolean): Boolean =
         hlsOk && (mode == "transcode" || (mode == "remux" && videoCodec == "h264"))
+
+    /** The first segment's URI in an HLS playlist (relative to the playlist), or null when it lists none. */
+    fun firstSegment(playlist: String): String? =
+        playlist.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
 }

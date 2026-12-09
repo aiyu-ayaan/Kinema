@@ -44,4 +44,11 @@ class StreamSeekTest {
         assertFalse(StreamRoute.useHls("direct", "h264", hlsOk = true))
         assertFalse(StreamRoute.useHls("transcode", "h264", hlsOk = false))
     }
+
+    @Test
+    fun firstSegmentSkipsTags() {
+        val list = "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:4.000,\n0.ts?audio=1&hevc=false&av1=false\n#EXTINF:4.000,\n1.ts\n"
+        assertEquals("0.ts?audio=1&hevc=false&av1=false", StreamRoute.firstSegment(list))
+        assertNull(StreamRoute.firstSegment("#EXTM3U\n#EXT-X-ENDLIST\n"))
+    }
 }
