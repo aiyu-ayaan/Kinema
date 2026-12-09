@@ -1,3 +1,28 @@
+## v0.0.1-alpha.15 (2026-12-09)
+
+- !alpha(all) : Release LAN media route, GPU fallback and Safari HLS
+- web(Media) : Load posters and video from the LAN name while the page stays on the public URL
+- backend(Network) : Serve media to the web app from a trusted LAN name
+- backend(Access) : Keep Home, shelf and search rows full under a content limit
+- android(Auth) : Open home-unlock profiles in one tap and explain home-only ones
+- web(Player) : Play HLS natively where there is no Media Source (Safari, iOS)
+- backend(Transcode) : Fall back to libx264 when the GPU encoder fails mid-run
+- core(Platform) : Kill playback ffmpeg when the server dies
+- web(Artwork) : Load the w185 poster for grid cards instead of w500
+- android(Player) : Warm the next episode before this one ends
+- web(Player) : Warm the next title before this one ends
+- android(Player) : Play re-encodes and H.264 remuxes from HLS segments
+- docs(Claude) : Note per-path buffering and reconnect handling
+- web(Player) : Restart HLS at the playhead after a long outage instead of falling to the pipe
+- media(Playback) : Report pipe progress every 0.1 s for a tighter pace
+- android(Player) : Restart a dropped pipe at the playhead instead of re-reading it
+- docs(Playback) : Buffering per path, pipe reconnects, Android load control
+- android(Player) : Buffer 30-90 s ahead and pick a dropped stream up at the playhead
+- web(Player) : Show what the player holds ahead on the seek bar
+- web(Player) : Play re-encodes from HLS segments with a CPU-sized buffer
+- backend(Playback) : Send a piped stream's reconnect range unpaced
+- scripts(install) : fail fast on stalled GitHub CDN connections and resume downloads
+
 ## v0.0.1-alpha.14 (2026-11-13)
 
 - !alpha(all) : Release 27-language i18n support
