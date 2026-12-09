@@ -155,6 +155,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.compose.ContentFrame
@@ -331,6 +332,15 @@ private fun Player(
     val player = remember(api) {
         // Streams go through the server client: its certificate pin and the session header.
         ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(api.client)))
+            // 30-90 s ahead instead of a flat 50 s: a direct-played file fills further on a good link, and the byte
+            // cap ExoPlayer keeps by default bounds memory on high-bitrate files. A piped stream's server stays 30 s
+            // ahead of real time, so this holds whatever it sends. 30 s kept behind makes a short skip back instant.
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(30_000, 90_000, 2_500, 5_000)
+                    .setBackBuffer(30_000, true)
+                    .build(),
+            )
             // Pauses for calls and other apps' audio, and when headphones are unplugged, like any media app.
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -358,6 +368,8 @@ private fun Player(
     // Copied video starts on the keyframe before the asked time and the pipe cannot seek: the lead-in plays fast and
     // silent up to this stream position (ms), with the clock held on the target.
     var catchUpMs by remember { mutableStateOf<Long?>(null) }
+    /** Stream drops in a row; reset once a frame plays. */
+    var netRetries by remember { mutableStateOf(0) }
     var time by remember { mutableDoubleStateOf(startAt) }
     var scrub by remember { mutableStateOf<Float?>(null) }
     var scrubTiles by remember { mutableStateOf<List<ScrubTile>>(emptyList()) }
@@ -459,7 +471,10 @@ private fun Player(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+                if (isPlaying) netRetries = 0
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_ENDED) {
@@ -471,6 +486,14 @@ private fun Player(
                 val decoder = e.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
                 if (decoder && (caps.hevc || caps.av1)) {
                     caps = PlayCaps(hevc = false, av1 = false)
+                    load(audio, now())
+                    return
+                }
+                // A dropped connection (Wi-Fi handover, a server restart): ask again where it was, a few times before
+                // giving up, as the web player does. A fresh request restarts a piped stream at the playhead.
+                val network = e.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                if (network && netRetries < 3) {
+                    netRetries++
                     load(audio, now())
                     return
                 }
