@@ -150,7 +150,8 @@
 }
 
 /* Seek and volume sliders. The input is 20 px tall so it is easy to hit; the visible
-   track is the 4 px band drawn in its middle. */
+   track is the 4 px band drawn in its middle. --buffered (seek bar) marks what the player
+   holds ahead of the playhead. */
 input[type='range'].range {
   -webkit-appearance: none;
   appearance: none;
@@ -160,7 +161,9 @@ input[type='range'].range {
       to right,
       rgb(var(--primary)) 0%,
       rgb(var(--primary)) var(--fill, 0%),
-      rgb(255 255 255 / 0.25) var(--fill, 0%)
+      rgb(255 255 255 / 0.5) var(--fill, 0%),
+      rgb(255 255 255 / 0.5) var(--buffered, var(--fill, 0%)),
+      rgb(255 255 255 / 0.25) var(--buffered, var(--fill, 0%))
     )
     center / 100% 4px no-repeat;
   transition: background-size 120ms ease;

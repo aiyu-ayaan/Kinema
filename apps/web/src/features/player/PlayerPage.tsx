@@ -136,6 +136,16 @@ function TrackMenu({
   )
 }
 
+/** End of the buffered range around the playhead, as absolute time; the playhead itself when nothing is held. */
+function bufferedEnd(v: HTMLVideoElement, offset: number) {
+  const b = v.buffered
+  for (let i = 0; i < b.length; i++) {
+    // A quarter second of slack: the playhead can sit just before a range's first frame.
+    if (v.currentTime >= b.start(i) - 0.25 && v.currentTime <= b.end(i)) return offset + b.end(i)
+  }
+  return offset + v.currentTime
+}
+
 function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -160,6 +170,8 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
   const [cues, setCues] = useState<Cue[]>([])
   const [time, setTime] = useState(startAt)
   const [scrub, setScrub] = useState<number | null>(null)
+  /** Absolute time the element holds without a gap from the playhead, for the seek bar's buffered band. */
+  const [bufferedTo, setBufferedTo] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [waiting, setWaiting] = useState(true)
   const [muted, setMuted] = useState(false)
@@ -237,6 +249,7 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
       setWaiting(true)
       // Show the target right away; the plan request can take a moment on big files.
       setTime(at)
+      setBufferedTo(0)
       seekTarget.current = at
       const seq = ++loadSeq.current
       try {
@@ -610,6 +623,7 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
   const upNextDue = remaining != null && remaining >= 0 && (credits ? time >= credits.start_s : remaining <= UP_NEXT_S)
   const upNextSpan = credits && duration ? duration - credits.start_s : UP_NEXT_S
   const fill = duration ? `${(shown / duration) * 100}%` : '0%'
+  const buffered = duration ? `${(Math.max(shown, Math.min(bufferedTo, duration)) / duration) * 100}%` : fill
   // Preview above the bar: where the pointer hovers, or where a drag is.
   const previewFrac = duration ? (scrub != null ? scrub / duration : hoverFrac) : null
   const title = item.kind === 'episode' ? (item.show_title ?? item.title) : item.title
@@ -671,11 +685,13 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
               onSeeked={() => {
                 seekTarget.current = null
               }}
-              onTimeUpdate={() => {
+              onProgress={(e) => setBufferedTo(bufferedEnd(e.currentTarget, offset.current))}
+              onTimeUpdate={(e) => {
                 // Until a seek lands, the old stream's clock must not pull the slider back.
                 if (seekTarget.current != null) return
                 const now = absTime()
                 setTime(now)
+                setBufferedTo(bufferedEnd(e.currentTarget, offset.current))
                 if (!watchedSent.current && duration && now / duration > 0.92) {
                   watchedSent.current = true
                   report(true)
@@ -856,7 +872,7 @@ function Player({ detail, startAt }: { detail: ItemDetail; startAt: number }) {
                       max={duration}
                       step={1}
                       value={shown}
-                      style={{ ['--fill' as string]: fill }}
+                      style={{ ['--fill' as string]: fill, ['--buffered' as string]: buffered }}
                       aria-label={t('player.seek')}
                       onChange={(e) => setScrub(Number(e.target.value))}
                       // Captured, so a release off the bar (or a cancelled touch) still lands the drag instead of losing it.
