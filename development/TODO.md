@@ -156,7 +156,7 @@ Trigger: transcode-only viewing took every core while Plex stayed quiet on the s
 - [x] Share links: per-address rate limit (300/min), viewer limit (`max_uses`, distinct addresses), one re-encode per link. Not run against a real re-encode (no ffmpeg in the tests) or a reverse proxy
 - [ ] Share links: allow download is not built; viewer limit is by address, so two people behind one NAT count once
 - [ ] Non-admin users creating share links for titles they can see (admin only for now)
-- [ ] Content limits in SQL instead of after the query, so limited profiles get full search / shelf pages
+- [x] Limited profiles get full search / shelf / Home rows: `Policy::fill` re-asks for 4x and 16x the rows (`content_limit_keeps_rows_full`). The filter itself still runs in Rust, not SQL
 - [x] Android app: show `home_only` profiles and handle `auth.lan_session` (picker and re-sign-in). Checked on an emulator, home and away
 - [ ] Global IPv6 on the home network is treated as remote; consider matching the server's own /64 prefixes
 - [x] Re-match keeps the old certification: Fix match now replaces the rating (`items::replace_content_rating`); a manual rating stays

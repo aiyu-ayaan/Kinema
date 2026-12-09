@@ -49,6 +49,29 @@ impl Policy {
     pub fn retain(&self, cards: &mut Vec<ItemCard>) {
         cards.retain(|c| self.allows(c));
     }
+
+    /// Up to `want` visible cards from a query asked for `fetch(limit)` rows. Under a rating limit the hidden
+    /// ones would leave a short row (a Home shelf of 3 out of 24), so it asks again for 4x, then 16x the rows.
+    /// shortcut: ratings are mapped to ages in Rust, so the filter runs after the query and a library where
+    /// almost everything is hidden still gets a short row; an indexed `rating_age` column would move it into SQL.
+    pub async fn fill<F, Fut, E>(&self, want: i64, fetch: F) -> ApiResult<Vec<ItemCard>>
+    where
+        F: Fn(i64) -> Fut,
+        Fut: std::future::Future<Output = Result<Vec<ItemCard>, E>>,
+        ApiError: From<E>,
+    {
+        let mut limit = want;
+        loop {
+            let mut cards = fetch(limit).await?;
+            let exhausted = (cards.len() as i64) < limit;
+            self.retain(&mut cards);
+            if cards.len() as i64 >= want || exhausted || limit >= want * 16 {
+                cards.truncate(want.max(0) as usize);
+                return Ok(cards);
+            }
+            limit *= 4;
+        }
+    }
 }
 
 pub async fn policy(state: &AppState, user: &User) -> ApiResult<Policy> {

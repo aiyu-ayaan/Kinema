@@ -66,8 +66,11 @@ async fn home(State(state): State<AppState>, AuthUser(user): AuthUser) -> ApiRes
             if !on {
                 continue;
             }
-            let mut items = items::recently_added(&state.db, user.id, lib.id, kind, 24).await?;
-            policy.retain(&mut items);
+            let items = policy
+                .fill(24, |n| {
+                    items::recently_added(&state.db, user.id, lib.id, kind, n)
+                })
+                .await?;
             if !items.is_empty() {
                 shelves.push(Shelf {
                     library: view(&state, lib.clone()),
@@ -77,8 +80,9 @@ async fn home(State(state): State<AppState>, AuthUser(user): AuthUser) -> ApiRes
             }
         }
     }
-    let mut continue_watching = items::continue_watching(&state.db, user.id, 20).await?;
-    policy.retain(&mut continue_watching);
+    let continue_watching = policy
+        .fill(20, |n| items::continue_watching(&state.db, user.id, n))
+        .await?;
     Ok(Json(Home {
         continue_watching,
         shelves,
@@ -102,8 +106,10 @@ async fn search(
     if q.is_empty() {
         return Ok(Json(Vec::new()));
     }
-    let mut hits = items::search(&state.db, user.id, q, 50).await?;
-    access::policy(&state, &user).await?.retain(&mut hits);
+    let hits = access::policy(&state, &user)
+        .await?
+        .fill(50, |n| items::search(&state.db, user.id, q, n))
+        .await?;
     Ok(Json(hits))
 }
 

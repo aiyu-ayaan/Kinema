@@ -376,6 +376,24 @@ async fn content_limit_filters_every_listing() {
 }
 
 #[tokio::test]
+async fn content_limit_keeps_rows_full() {
+    let w = world().await;
+    // 30 newer R titles fill the first 24 rows a Home shelf reads: the PG one is further down.
+    for i in 0..30 {
+        movie(&w.state, w.lib, &format!("Night {i}"), Some("R")).await;
+    }
+    let (_, home) = get(&w, "/home", &w.kid).await;
+    let shelved: Vec<i64> = home["shelves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| ids(&s["items"]))
+        .collect();
+    assert!(shelved.contains(&w.pg_movie), "{home}");
+    assert!(!shelved.contains(&w.r_movie));
+}
+
+#[tokio::test]
 async fn content_limit_blocks_direct_paths() {
     let w = world().await;
     let r_file = file(&w.state, w.r_movie, "/media/films/heat.mkv").await;

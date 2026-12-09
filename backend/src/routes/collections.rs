@@ -332,15 +332,11 @@ pub async fn home_shelves(
     let scope = visible.library_scope();
     let mut out = Vec::new();
     for shelf in shelves::shown_to(&state.db, user.id).await? {
-        let mut items = shelves::genre_items(
-            &state.db,
-            user.id,
-            &shelf.genre,
-            scope.as_deref(),
-            SHELF_ITEMS,
-        )
-        .await?;
-        visible.retain(&mut items);
+        let items = visible
+            .fill(SHELF_ITEMS, |n| {
+                shelves::genre_items(&state.db, user.id, &shelf.genre, scope.as_deref(), n)
+            })
+            .await?;
         if !items.is_empty() {
             out.push(GenreShelf {
                 id: shelf.id,
