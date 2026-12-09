@@ -6,7 +6,7 @@ use crate::state::{AppState, Counted};
 use crate::thumbs;
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, RANGE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -348,6 +348,7 @@ pub(crate) async fn stream_for(
         _ => None,
     };
     let stream_slot = Counted::new(&state.active_streams);
+    let skip = playback::range_start(req.headers().get(RANGE).and_then(|v| v.to_str().ok()));
     let mut child = playback::stream_command(
         &bins,
         &path,
@@ -374,11 +375,24 @@ pub(crate) async fn stream_for(
     // The stream owns the child: when the client goes away the body drops and
     // kill_on_drop stops ffmpeg, so abandoned sessions never keep encoding.
     // The counters live as long as the stream, so the dashboard sees real activity.
+    // A reconnect's range is sent unpaced: the client drops those bytes and waits for the ones after them.
+    // Past it, the pace clock restarts there: the client's playhead is at the skipped point, not at 0.
+    let (mut sent, mut started, mut rebased) = (0u64, started, skip == 0);
     let body = ReaderStream::with_capacity(stdout, 256 * 1024)
         .then(move |chunk| {
             let progress = progress.clone();
+            if let Ok(c) = &chunk {
+                sent += c.len() as u64;
+            }
+            let catching_up = sent < skip;
+            if !catching_up && !rebased {
+                rebased = true;
+                if let Some(p) = &progress {
+                    started = p.clock_from_now();
+                }
+            }
             async move {
-                if let Some(p) = progress {
+                if let Some(p) = progress.filter(|_| !catching_up) {
                     p.pace(started).await;
                 }
                 chunk

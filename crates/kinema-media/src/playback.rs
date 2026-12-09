@@ -322,10 +322,29 @@ impl Progress {
         }
     }
 
+    /// A start for [Self::pace] that treats the output written so far as already played: pacing then measures
+    /// its lead from here, not from ffmpeg's start.
+    pub fn clock_from_now(&self) -> Instant {
+        let now = Instant::now();
+        let out = Duration::from_millis(self.0.load(Ordering::Relaxed));
+        now.checked_sub(out).unwrap_or(now)
+    }
+
     fn ahead_of(&self, elapsed_s: f64) -> bool {
         let ms = self.0.load(Ordering::Relaxed);
         ms != DONE && ms as f64 / 1000.0 - elapsed_s > THROTTLE_AHEAD_S
     }
+}
+
+/// The first byte of a `Range: bytes=N-` header, 0 without one. A piped stream cannot seek, so a client that
+/// reconnects with a range gets the stream from its start and skips N bytes itself; those bytes are what it
+/// already had, and pacing them would replay the whole way back at real time.
+pub fn range_start(header: Option<&str>) -> u64 {
+    header
+        .and_then(|h| h.trim().strip_prefix("bytes="))
+        .and_then(|r| r.split(['-', ',']).next())
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or(0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -721,6 +740,16 @@ mod tests {
         assert!(!p.ahead_of(70.0));
         p.0.store(DONE, Ordering::Relaxed);
         assert!(!p.ahead_of(0.0));
+    }
+
+    #[test]
+    fn range_start_reads_the_first_byte() {
+        assert_eq!(range_start(None), 0);
+        assert_eq!(range_start(Some("bytes=0-")), 0);
+        assert_eq!(range_start(Some("bytes=150000000-")), 150_000_000);
+        assert_eq!(range_start(Some("bytes=500-999")), 500);
+        assert_eq!(range_start(Some("bytes=-500")), 0);
+        assert_eq!(range_start(Some("items=5-")), 0);
     }
 
     #[test]
