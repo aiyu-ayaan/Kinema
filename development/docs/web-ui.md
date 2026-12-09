@@ -67,7 +67,7 @@ lib/api.ts  --- fetch /api/... (Bearer token) --->  axum backend
 Player: <video src=/api/stream/{id}>  or  hls.js -> /api/hls/{session}/master.m3u8
 ```
 
-Query keys follow `['libraries']`, `['items', libraryId, filters]`, `['home']`. Progress is sent every 10 s with `PUT /api/items/{id}/progress`. Posters use `/api/images/{key}?w=400` with `loading="lazy"`.
+Query keys follow `['libraries']`, `['items', libraryId, filters]`, `['home']`. Progress is sent every 10 s with `PUT /api/items/{id}/progress`. Posters use `/api/images/{key}` with `loading="lazy"`. A lazy `w500` TMDB poster also offers its `w185` copy through `srcset` with `sizes="auto, 100vw"` (`lib/imageKeys.ts`): Chrome picks by the laid-out width, so a grid card (~140-200 px) loads ~4x fewer bytes, which matters through a tunnel; other browsers read `100vw` and keep `w500`. `loading` and `sizes` come before `src` in the JSX, because React sets attributes in that order and an early `src` starts a full-size fetch.
 
 ## MVP screens
 
