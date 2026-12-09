@@ -26,7 +26,13 @@ data class User(
     val avatar: String? = null,
     @SerialName("has_password") val hasPassword: Boolean = false,
     @SerialName("has_pin") val hasPin: Boolean = false,
-)
+    /** Picker only: one tap from this device (home network, and no lock or a PIN skipped at home). */
+    @SerialName("opens_without_lock") val opensWithoutLock: Boolean = false,
+    /** Picker only: no lock, so the server opens it only from the home network. */
+    @SerialName("home_only") val homeOnly: Boolean = false,
+) {
+    val locked get() = hasPassword || hasPin
+}
 
 @Serializable
 data class SessionResponse(val token: String, val user: User)

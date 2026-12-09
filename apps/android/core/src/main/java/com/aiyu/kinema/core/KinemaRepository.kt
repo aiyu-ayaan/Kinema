@@ -215,6 +215,7 @@ class KinemaRepository(context: Context) {
                 } catch (e: ApiException) {
                     if (e.status != 401) throw e
                     store.put(TOKEN, null)
+                    return signedOut(lanSessionNotice(e))
                 }
             }
             signedOut()
@@ -222,6 +223,9 @@ class KinemaRepository(context: Context) {
             _session.value = Session.Unreachable(server, e)
         }
     }
+
+    /** A profile opened without its PIN at home, now used from outside: the picker says why it has to unlock again. */
+    private fun lanSessionNotice(e: ApiException) = e.message.takeIf { e.code == "auth.lan_session" }
 
     private suspend fun signedOut(notice: String? = null) {
         val api = _api.value ?: return
@@ -374,7 +378,7 @@ class KinemaRepository(context: Context) {
         } catch (e: ApiException) {
             if (e.status == 401) {
                 store.put(TOKEN, null)
-                runCatching { signedOut() }
+                runCatching { signedOut(lanSessionNotice(e)) }
             }
             Result.failure(e)
         }

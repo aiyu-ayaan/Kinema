@@ -157,7 +157,7 @@ Trigger: transcode-only viewing took every core while Plex stayed quiet on the s
 - [ ] Share links: allow download is not built; viewer limit is by address, so two people behind one NAT count once
 - [ ] Non-admin users creating share links for titles they can see (admin only for now)
 - [ ] Content limits in SQL instead of after the query, so limited profiles get full search / shelf pages
-- [ ] Android app: show `home_only` profiles and handle `auth.lan_session` (picker and re-sign-in)
+- [x] Android app: show `home_only` profiles and handle `auth.lan_session` (picker and re-sign-in). Checked on an emulator, home and away
 - [ ] Global IPv6 on the home network is treated as remote; consider matching the server's own /64 prefixes
 - [x] Re-match keeps the old certification: Fix match now replaces the rating (`items::replace_content_rating`); a manual rating stays
 - [x] `/api/images/...` checks the file against the titles using it (`access::check_image`); unlimited profiles skip it. Cast photos and art no title uses stay open to any profile

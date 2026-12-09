@@ -74,6 +74,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -335,9 +336,10 @@ fun ProfilesScreen(s: Session.SignedOut) {
                 s.profiles.forEachIndexed { i, user ->
                     val source = remember { MutableInteractionSource() }
                     Column(
-                        Modifier.enterStaggered(3 + i).width(112.dp).pressScale(source).clip(MaterialTheme.shapes.large)
+                        Modifier.enterStaggered(3 + i).alpha(if (user.homeOnly) 0.6f else 1f).width(112.dp).pressScale(source).clip(MaterialTheme.shapes.large)
                             .clickable(source, null, enabled = busy == null) {
-                                if (user.hasPassword || user.hasPin) unlocking = user
+                                // A home-only profile still goes to the server, whose answer explains why it stays shut.
+                                if (user.locked && !user.opensWithoutLock) unlocking = user
                                 else {
                                     busy = user.id
                                     scope.launch { error = repository.login(user, null, null); busy = null }
@@ -351,7 +353,7 @@ fun ProfilesScreen(s: Session.SignedOut) {
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(user.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (user.hasPassword || user.hasPin) Icon(Icons.Rounded.Lock, stringResource(R.string.profiles_locked), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (user.locked && !user.opensWithoutLock) Icon(Icons.Rounded.Lock, stringResource(R.string.profiles_locked), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

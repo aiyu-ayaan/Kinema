@@ -8,6 +8,16 @@ import org.junit.Test
 
 class CoreTest {
     @Test
+    fun pickerFlags() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val card = json.decodeFromString(User.serializer(), """{"id":2,"name":"Kid","has_pin":true,"opens_without_lock":true,"home_only":false}""")
+        assertTrue(card.locked && card.opensWithoutLock && !card.homeOnly)
+        // /auth/me carries neither flag.
+        val me = json.decodeFromString(User.serializer(), """{"id":1,"name":"Admin","has_password":true}""")
+        assertTrue(me.locked && !me.opensWithoutLock && !me.homeOnly)
+    }
+
+    @Test
     fun discoveryReply() {
         val s = ServerDiscovery.parseReply("""{"service":"kinema","name":"Den","port":3000,"tls":true,"version":"0.1.0"}""", "192.168.1.5")
         assertEquals(FoundServer("Den", "https://192.168.1.5:3000", "0.1.0"), s)

@@ -100,6 +100,8 @@ stateDiagram-v2
 - **Public address**: the app's own (Settings › Connection), else the one the admin set on the server (web Settings › General › Public address, read from `/server/info`).
 - At start and on every default-network change (`ConnectivityManager.registerDefaultNetworkCallback`, debounced 1.5 s) the repository probes the home address, then the public one, with a 2 s connect timeout and switches the client. The session token works on both, so nobody signs in again. Settings shows which one is in use.
 
+- **Profile picker** follows the server's `/auth/profiles` flags (`User.opensWithoutLock`, `User.homeOnly`): a PIN profile with home unlock opens with one tap on the home network and shows no lock; a profile without a lock is dimmed away from home, and a tap shows the server's `auth.home_only` reason. A session opened without its PIN at home, used from outside, gets 401 `auth.lan_session`: the app drops the token and shows the server's message on the picker (`KinemaRepository.lanSessionNotice`). Checked on an emulator through a proxy that stamps a home or a public `X-Forwarded-For`.
+
 ## Navigation and motion
 
 - Navigation 3 back stack (`TabsKey`, `ItemKey(id)`, `PlayerKey(id, start)`), saved across process death.
