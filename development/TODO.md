@@ -181,3 +181,12 @@ Trigger: transcode-only viewing took every core while Plex stayed quiet on the s
 
 ## Future scope
 - [ ] Android: measure frame times (`FrameTimingMetric`, JankStats) for Library scroll and title open, with and without the baseline profile; tune what shows up slow
+
+## Playback smoothness (2026-12-09, #20)
+- [x] Pipe: a `Range` reconnect gets its bytes unpaced, pace clock restarts after them (was a stall as long as the time played)
+- [x] Web: re-encodes play from HLS segments; buffer 20-30 s ahead for a re-encode, 60-120 s for a remux
+- [x] Web: buffered-ahead band on the seek bar
+- [x] Android: 30-90 s buffer, 30 s back buffer, reload at the playhead after a network error
+- [ ] Android: play remux / re-encode through HLS (`media3-exoplayer-hls`); align OkHttp `readTimeout` (30 s) with `SEGMENT_WAIT` (45 s)
+- [ ] Warm the next episode's plan and first segment near the end of an episode
+- [ ] Confirm on a phone over Wi-Fi
